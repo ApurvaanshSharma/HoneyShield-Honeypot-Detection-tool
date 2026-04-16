@@ -1,0 +1,16 @@
+{
+  "connection_rate": 0.1963,
+  "response_time_avg": 0.1746,
+  "byte_count": 0.0897,
+  "session_entropy": 0.0856,
+  "failed_logins": 0.082,
+  "banner_length": 0.0732,
+  "unique_commands": 0.0658,
+  "protocol_anomaly": 0.0655,
+  "dst_port": 0.0454,
+  "geo_distance": 0.0395,
+  "duration": 0.0336,
+  "packet_count": 0.0271,
+  "src_port": 0.0125,
+  "port_scan_detected": 0.0091
+}

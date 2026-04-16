@@ -1,0 +1,23 @@
+{
+  "Logistic Regression": {
+    "accuracy": 82.19,
+    "roc_auc": 89.64,
+    "model_path": "/home/normalubuntutest2/honeypot_detector/models/saved/logistic_regression.pkl",
+    "cv_mean": 90.3,
+    "cv_std": 0.53
+  },
+  "Decision Tree": {
+    "accuracy": 77.83,
+    "roc_auc": 84.94,
+    "model_path": "/home/normalubuntutest2/honeypot_detector/models/saved/decision_tree.pkl",
+    "cv_mean": 86.88,
+    "cv_std": 0.55
+  },
+  "Random Forest": {
+    "accuracy": 84.56,
+    "roc_auc": 93.45,
+    "model_path": "/home/normalubuntutest2/honeypot_detector/models/saved/random_forest.pkl",
+    "cv_mean": 94.09,
+    "cv_std": 0.4
+  }
+}

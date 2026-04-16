@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HoneyShield — ML Honeypot Detection</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg:       #0d1117;
+    --bg2:      #161b22;
+    --bg3:      #21262d;
+    --border:   #30363d;
+    --green:    #00ff88;
+    --cyan:     #00cfff;
+    --red:      #ff4d6d;
+    --yellow:   #ffd700;
+    --text:     #e6edf3;
+    --muted:    #8b949e;
+    --honey:    #ff6b35;
+    --legit:    #00ff88;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'Courier New', monospace; min-height: 100vh; }
+
+  /* ── Header ── */
+  header {
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-hex {
+    width: 36px; height: 36px;
+    background: var(--green);
+    clip-path: polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%);
+    display: flex; align-items: center; justify-content: center;
+    color: #000; font-weight: 700; font-size: 14px;
+  }
+  .logo-text { font-size: 20px; font-weight: 700; color: var(--green); letter-spacing: 2px; }
+  .logo-sub  { font-size: 11px; color: var(--muted); letter-spacing: 1px; }
+  .status-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+    animation: pulse 2s infinite;
+    display: inline-block; margin-right: 6px;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  .status-label { font-size: 12px; color: var(--muted); }
+
+  /* ── Layout ── */
+  main { max-width: 1400px; margin: 0 auto; padding: 24px 32px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4,1fr); gap: 16px; margin-bottom: 24px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 24px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; margin-bottom: 24px; }
+
+  /* ── Cards ── */
+  .card {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px;
+  }
+  .card-title {
+    font-size: 11px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    margin-bottom: 10px;
+  }
+  .card-value { font-size: 32px; font-weight: 700; }
+  .card-sub   { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .green { color: var(--green); }
+  .cyan  { color: var(--cyan);  }
+  .red   { color: var(--red);   }
+  .yellow{ color: var(--yellow);}
+
+  /* ── Section titles ── */
+  .section-title {
+    font-size: 13px;
+    color: var(--cyan);
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    margin-bottom: 16px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* ── Predict form ── */
+  .predict-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .field label {
+    display: block;
+    font-size: 10px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 4px;
+  }
+  .field input {
+    width: 100%;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text);
+    font-family: 'Courier New', monospace;
+    font-size: 13px;
+    padding: 7px 10px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .field input:focus { border-color: var(--cyan); }
+
+  .btn {
+    background: var(--green);
+    color: #000;
+    border: none;
+    border-radius: 4px;
+    font-family: 'Courier New', monospace;
+    font-weight: 700;
+    font-size: 13px;
+    padding: 10px 28px;
+    cursor: pointer;
+    letter-spacing: 1px;
+    transition: opacity 0.2s;
+  }
+  .btn:hover { opacity: 0.85; }
+  .btn-outline {
+    background: transparent;
+    color: var(--cyan);
+    border: 1px solid var(--cyan);
+    border-radius: 4px;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    padding: 8px 16px;
+    cursor: pointer;
+    transition: background 0.2s;
+    margin-left: 10px;
+  }
+  .btn-outline:hover { background: rgba(0,207,255,0.08); }
+
+  /* ── Verdict box ── */
+  #verdict {
+    display: none;
+    margin-top: 16px;
+    padding: 20px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+  #verdict.honeypot { border-color: var(--honey); background: rgba(255,107,53,0.08); }
+  #verdict.legit    { border-color: var(--legit); background: rgba(0,255,136,0.08); }
+  .verdict-main { font-size: 22px; font-weight: 700; margin-bottom: 12px; }
+  .model-row {
+    display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px;
+  }
+  .model-badge {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px 14px;
+    font-size: 12px;
+    min-width: 180px;
+  }
+  .model-badge .mname { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: 1px; }
+  .model-badge .mlabel { font-weight: 700; margin: 3px 0; }
+  .conf-bar {
+    height: 4px; border-radius: 2px;
+    background: var(--bg);
+    margin-top: 4px;
+    overflow: hidden;
+  }
+  .conf-fill { height: 100%; border-radius: 2px; transition: width 0.5s; }
+
+  /* ── Charts ── */
+  .chart-wrap { position: relative; height: 220px; }
+  .chart-img  { width: 100%; border-radius: 4px; border: 1px solid var(--border); }
+
+  /* ── Log table ── */
+  .log-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .log-table th {
+    text-align: left; padding: 8px 12px;
+    color: var(--muted); font-size: 10px;
+    text-transform: uppercase; letter-spacing: 1px;
+    border-bottom: 1px solid var(--border);
+  }
+  .log-table td { padding: 8px 12px; border-bottom: 1px solid rgba(48,54,61,0.5); }
+  .log-table tr:last-child td { border-bottom: none; }
+  .badge {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .badge.h { background: rgba(255,107,53,0.2); color: var(--honey); }
+  .badge.l { background: rgba(0,255,136,0.2);  color: var(--legit); }
+  .empty-log { color: var(--muted); font-size: 12px; text-align: center; padding: 24px; }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* ── Responsive ── */
+  @media (max-width: 900px) {
+    .grid-4, .predict-grid { grid-template-columns: 1fr 1fr; }
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-hex">HS</div>
+    <div>
+      <div class="logo-text">HONEYSHIELD</div>
+      <div class="logo-sub">ML Honeypot Detection System</div>
+    </div>
+  </div>
+  <div>
+    <span class="status-dot" id="statusDot"></span>
+    <span class="status-label" id="statusLabel">Connecting...</span>
+  </div>
+</header>
+
+<main>
+
+  <!-- ── Metric cards ── -->
+  <div class="grid-4">
+    <div class="card">
+      <div class="card-title">Logistic Regression</div>
+      <div class="card-value green" id="acc-lr">--</div>
+      <div class="card-sub">Accuracy</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Decision Tree</div>
+      <div class="card-value cyan" id="acc-dt">--</div>
+      <div class="card-sub">Accuracy</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Random Forest</div>
+      <div class="card-value yellow" id="acc-rf">--</div>
+      <div class="card-sub">Accuracy</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Predictions Made</div>
+      <div class="card-value green" id="pred-count">0</div>
+      <div class="card-sub">This session</div>
+    </div>
+  </div>
+
+  <!-- ── Prediction form ── -->
+  <div class="card" style="margin-bottom:24px">
+    <div class="section-title">&#9654; Run Prediction</div>
+    <div class="predict-grid">
+      <div class="field"><label>Duration (s)</label><input type="number" id="f_duration"          value="52"    step="0.1"></div>
+      <div class="field"><label>Src Port</label>    <input type="number" id="f_src_port"          value="55234"></div>
+      <div class="field"><label>Dst Port</label>    <input type="number" id="f_dst_port"          value="2222"></div>
+      <div class="field"><label>Packet Count</label><input type="number" id="f_packet_count"      value="85"></div>
+      <div class="field"><label>Byte Count</label>  <input type="number" id="f_byte_count"        value="5200"></div>
+      <div class="field"><label>Failed Logins</label><input type="number" id="f_failed_logins"    value="14"></div>
+      <div class="field"><label>Unique Commands</label><input type="number" id="f_unique_commands" value="20"></div>
+      <div class="field"><label>Response Time (ms)</label><input type="number" id="f_response_time_avg" value="115" step="0.1"></div>
+      <div class="field"><label>Connection Rate</label><input type="number" id="f_connection_rate" value="9" step="0.1"></div>
+      <div class="field"><label>Protocol Anomaly (0/1)</label><input type="number" id="f_protocol_anomaly" value="1" min="0" max="1"></div>
+      <div class="field"><label>Banner Length</label><input type="number" id="f_banner_length"    value="220"></div>
+      <div class="field"><label>Geo Distance (km)</label><input type="number" id="f_geo_distance" value="8500"></div>
+      <div class="field"><label>Session Entropy</label><input type="number" id="f_session_entropy" value="2.4" step="0.1"></div>
+      <div class="field"><label>Port Scan (0/1)</label><input type="number" id="f_port_scan_detected" value="1" min="0" max="1"></div>
+    </div>
+    <button class="btn" onclick="runPredict()">&#9654; ANALYZE TRAFFIC</button>
+    <button class="btn-outline" onclick="loadHoneypot()">Load Honeypot Sample</button>
+    <button class="btn-outline" onclick="loadLegit()">Load Legit Sample</button>
+
+    <div id="verdict"></div>
+  </div>
+
+  <!-- ── Charts row ── -->
+  <div class="grid-2">
+    <div class="card">
+      <div class="section-title">Model Accuracy Comparison</div>
+      <div class="chart-wrap">
+        <canvas id="barChart"></canvas>
+      </div>
+    </div>
+    <div class="card">
+      <div class="section-title">Prediction Distribution</div>
+      <div class="chart-wrap">
+        <canvas id="pieChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Confusion matrix images ── -->
+  <div class="card" style="margin-bottom:24px">
+    <div class="section-title">Confusion Matrices</div>
+    <div class="grid-3">
+      <div>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:8px;text-align:center">LOGISTIC REGRESSION</div>
+        <img class="chart-img" src="/api/chart/cm_logistic_regression" alt="LR confusion matrix">
+      </div>
+      <div>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:8px;text-align:center">DECISION TREE</div>
+        <img class="chart-img" src="/api/chart/cm_decision_tree" alt="DT confusion matrix">
+      </div>
+      <div>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:8px;text-align:center">RANDOM FOREST</div>
+        <img class="chart-img" src="/api/chart/cm_random_forest" alt="RF confusion matrix">
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Log feed ── -->
+  <div class="card">
+    <div class="section-title" style="display:flex;justify-content:space-between;align-items:center">
+      <span>&#9707; Prediction Log</span>
+      <span style="font-size:10px;color:var(--muted)">Auto-refreshes every 10s</span>
+    </div>
+    <table class="log-table">
+      <thead>
+        <tr>
+          <th>Timestamp</th>
+          <th>Verdict</th>
+          <th>Confidence (RF)</th>
+          <th>Dst Port</th>
+          <th>Failed Logins</th>
+          <th>Session Entropy</th>
+        </tr>
+      </thead>
+      <tbody id="logBody">
+        <tr><td colspan="6" class="empty-log">No predictions yet. Run a prediction above.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+</main>
+
+<script>
+const API = "http://127.0.0.1:5000";
+let predCount = 0;
+let honeypotCount = 0;
+let legitCount = 0;
+let barChart, pieChart;
+
+// ── On load ──────────────────────────────────────────────────
+window.onload = async () => {
+  await checkHealth();
+  await loadMetrics();
+  initCharts();
+  await refreshLogs();
+  setInterval(refreshLogs, 10000);
+};
+
+// ── Health check ─────────────────────────────────────────────
+async function checkHealth() {
+  try {
+    const r = await fetch(API + "/api/health");
+    const d = await r.json();
+    if (d.status === "online") {
+      document.getElementById("statusDot").style.background   = "var(--green)";
+      document.getElementById("statusDot").style.boxShadow    = "0 0 8px var(--green)";
+      document.getElementById("statusLabel").textContent      = "API Online — " + d.time;
+    }
+  } catch {
+    document.getElementById("statusDot").style.background  = "var(--red)";
+    document.getElementById("statusLabel").textContent     = "API Offline";
+  }
+}
+
+// ── Load accuracy metrics ─────────────────────────────────────
+async function loadMetrics() {
+  try {
+    const r = await fetch(API + "/api/metrics");
+    const d = await r.json();
+    document.getElementById("acc-lr").textContent = d["Logistic Regression"]?.accuracy + "%";
+    document.getElementById("acc-dt").textContent = d["Decision Tree"]?.accuracy + "%";
+    document.getElementById("acc-rf").textContent = d["Random Forest"]?.accuracy + "%";
+  } catch(e) { console.error(e); }
+}
+
+// ── Charts ───────────────────────────────────────────────────
+function initCharts() {
+  const darkOpts = {
+    plugins: { legend: { labels: { color: "#8b949e", font: { family: "Courier New" } } } },
+    scales: {
+      x: { ticks: { color: "#8b949e" }, grid: { color: "#21262d" } },
+      y: { ticks: { color: "#8b949e" }, grid: { color: "#21262d" }, max: 105 },
+    }
+  };
+
+  barChart = new Chart(document.getElementById("barChart"), {
+    type: "bar",
+    data: {
+      labels: ["Logistic Reg.", "Decision Tree", "Random Forest"],
+      datasets: [
+        { label: "Accuracy %", data: [0,0,0], backgroundColor: ["#00ff8866","#00cfff66","#ffd70066"],
+          borderColor: ["#00ff88","#00cfff","#ffd700"], borderWidth: 1 },
+      ]
+    },
+    options: { ...darkOpts, responsive: true, maintainAspectRatio: false,
+      plugins: { ...darkOpts.plugins, title: { display: false } }
+    }
+  });
+
+  pieChart = new Chart(document.getElementById("pieChart"), {
+    type: "doughnut",
+    data: {
+      labels: ["Honeypot", "Legitimate"],
+      datasets: [{ data: [0, 0],
+        backgroundColor: ["rgba(255,107,53,0.7)", "rgba(0,255,136,0.7)"],
+        borderColor:     ["#ff6b35",              "#00ff88"],
+        borderWidth: 1 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: "#8b949e", font: { family: "Courier New" } } } }
+    }
+  });
+
+  // Load real values once metrics are available
+  setTimeout(async () => {
+    try {
+      const r = await fetch(API + "/api/metrics");
+      const d = await r.json();
+      barChart.data.datasets[0].data = [
+        d["Logistic Regression"]?.accuracy || 0,
+        d["Decision Tree"]?.accuracy       || 0,
+        d["Random Forest"]?.accuracy       || 0,
+      ];
+      barChart.update();
+    } catch(e) {}
+  }, 500);
+}
+
+// ── Predict ──────────────────────────────────────────────────
+async function runPredict() {
+  const payload = {
+    duration:           parseFloat(document.getElementById("f_duration").value),
+    src_port:           parseInt(document.getElementById("f_src_port").value),
+    dst_port:           parseInt(document.getElementById("f_dst_port").value),
+    packet_count:       parseInt(document.getElementById("f_packet_count").value),
+    byte_count:         parseInt(document.getElementById("f_byte_count").value),
+    failed_logins:      parseInt(document.getElementById("f_failed_logins").value),
+    unique_commands:    parseInt(document.getElementById("f_unique_commands").value),
+    response_time_avg:  parseFloat(document.getElementById("f_response_time_avg").value),
+    connection_rate:    parseFloat(document.getElementById("f_connection_rate").value),
+    protocol_anomaly:   parseInt(document.getElementById("f_protocol_anomaly").value),
+    banner_length:      parseInt(document.getElementById("f_banner_length").value),
+    geo_distance:       parseFloat(document.getElementById("f_geo_distance").value),
+    session_entropy:    parseFloat(document.getElementById("f_session_entropy").value),
+    port_scan_detected: parseInt(document.getElementById("f_port_scan_detected").value),
+  };
+
+  try {
+    const r   = await fetch(API + "/api/predict", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    showVerdict(d);
+    predCount++;
+    document.getElementById("pred-count").textContent = predCount;
+    if (d.final_prediction === 1) honeypotCount++; else legitCount++;
+    pieChart.data.datasets[0].data = [honeypotCount, legitCount];
+    pieChart.update();
+    await refreshLogs();
+  } catch(e) {
+    alert("Error calling API. Is Flask running?");
+  }
+}
+
+function showVerdict(d) {
+  const box   = document.getElementById("verdict");
+  const isHp  = d.final_prediction === 1;
+  box.style.display = "block";
+  box.className      = isHp ? "honeypot" : "legit";
+
+  const icon  = isHp ? "&#9888;" : "&#10003;";
+  const color = isHp ? "var(--honey)" : "var(--legit)";
+  const label = isHp ? "HONEYPOT DETECTED" : "LEGITIMATE TRAFFIC";
+
+  let html = `<div class="verdict-main" style="color:${color}">${icon} ${label}</div>`;
+  html += `<div style="font-size:12px;color:var(--muted);margin-bottom:10px">Timestamp: ${d.timestamp}</div>`;
+  html += `<div class="model-row">`;
+
+  for (const [mkey, mval] of Object.entries(d.models)) {
+    const mIsHp = mval.prediction === 1;
+    const mCol  = mIsHp ? "var(--honey)" : "var(--legit)";
+    const confW = mval.confidence + "%";
+    html += `
+      <div class="model-badge">
+        <div class="mname">${mkey.replace(/_/g," ")}</div>
+        <div class="mlabel" style="color:${mCol}">${mval.label}</div>
+        <div style="font-size:11px;color:var(--muted)">Confidence: ${mval.confidence}%</div>
+        <div class="conf-bar">
+          <div class="conf-fill" style="width:${confW};background:${mCol}"></div>
+        </div>
+      </div>`;
+  }
+  html += `</div>`;
+  box.innerHTML = html;
+}
+
+// ── Logs ─────────────────────────────────────────────────────
+async function refreshLogs() {
+  try {
+    const r    = await fetch(API + "/api/logs");
+    const logs = await r.json();
+    const body = document.getElementById("logBody");
+
+    if (!logs || logs.length === 0) {
+      body.innerHTML = '<tr><td colspan="6" class="empty-log">No predictions yet.</td></tr>';
+      return;
+    }
+
+    body.innerHTML = [...logs].reverse().slice(0, 20).map(entry => {
+      const isHp = entry.result === "Honeypot";
+      const badge = isHp
+        ? '<span class="badge h">HONEYPOT</span>'
+        : '<span class="badge l">LEGITIMATE</span>';
+      return `<tr>
+        <td style="color:var(--muted)">${entry.time}</td>
+        <td>${badge}</td>
+        <td style="color:${isHp ? 'var(--honey)' : 'var(--legit)'}">${entry.confidence}%</td>
+        <td>${entry.features?.dst_port ?? '-'}</td>
+        <td>${entry.features?.failed_logins ?? '-'}</td>
+        <td>${entry.features?.session_entropy ?? '-'}</td>
+      </tr>`;
+    }).join("");
+  } catch(e) { console.error(e); }
+}
+
+// ── Sample loaders ───────────────────────────────────────────
+function loadHoneypot() {
+  const s = { duration:52, src_port:55234, dst_port:2222, packet_count:85,
+    byte_count:5200, failed_logins:14, unique_commands:20,
+    response_time_avg:115, connection_rate:9, protocol_anomaly:1,
+    banner_length:220, geo_distance:8500, session_entropy:2.4, port_scan_detected:1 };
+  for (const [k,v] of Object.entries(s))
+    document.getElementById("f_" + k).value = v;
+}
+function loadLegit() {
+  const s = { duration:10, src_port:49200, dst_port:22, packet_count:20,
+    byte_count:900, failed_logins:0, unique_commands:3,
+    response_time_avg:40, connection_rate:1.2, protocol_anomaly:0,
+    banner_length:155, geo_distance:800, session_entropy:4.5, port_scan_detected:0 };
+  for (const [k,v] of Object.entries(s))
+    document.getElementById("f_" + k).value = v;
+}
+</script>
+</body>
+</html>
