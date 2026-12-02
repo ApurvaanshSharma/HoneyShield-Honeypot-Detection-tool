@@ -241,3 +241,7 @@ Install with `pip install -r requirements.txt`. See the comments in `requirement
 ```bash
 python -m pytest tests/
 ```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
