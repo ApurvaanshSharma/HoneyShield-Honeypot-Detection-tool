@@ -229,6 +229,7 @@ output_path = os.path.join(
     "data", "synthetic", "synthetic_dataset.csv"
 )
 
+os.makedirs(os.path.dirname(output_path), exist_ok=True)  # data/ is gitignored
 dataset.to_csv(output_path, index=False)
 
 print(f"[+] Dataset saved  : {output_path}")

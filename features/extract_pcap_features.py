@@ -179,6 +179,7 @@ def extract_features_from_pcap(filepath, label):
 
 def main():
     print("[*] Scanning for .pcap files in:", RAW_DIR)
+    os.makedirs(RAW_DIR, exist_ok=True)  # data/ is gitignored
     all_records = []
     pcap_found  = 0
 
@@ -212,6 +213,7 @@ def main():
         return
 
     df = pd.DataFrame(all_records)
+    os.makedirs(os.path.dirname(OUTPUT_CSV), exist_ok=True)  # data/ is gitignored
     df.to_csv(OUTPUT_CSV, index=False)
 
     print(f"\n[+] Saved to  : {OUTPUT_CSV}")

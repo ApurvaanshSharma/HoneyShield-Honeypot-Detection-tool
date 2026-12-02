@@ -10,6 +10,7 @@ Changes from original:
 
 import os
 import json
+import hashlib
 import logging
 import warnings
 import datetime
@@ -27,6 +28,11 @@ BASE_DIR  = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SAVED_DIR = os.path.join(BASE_DIR, "models", "saved")
 DASH_DIR  = os.path.join(BASE_DIR, "dashboard")
 LOG_FILE  = os.path.join(BASE_DIR, "logs", "predictions.log")
+
+# Network binding. Defaults to loopback so the API is not reachable from other
+# machines on the same network. Set HS_HOST=0.0.0.0 only on an isolated lab network.
+HOST = os.environ.get("HS_HOST", "127.0.0.1")
+PORT = int(os.environ.get("HS_PORT", "5000"))
 
 # ─────────────────────────────────────────────
 # FEATURE DEFINITIONS + VALID RANGES
@@ -67,7 +73,10 @@ VALID_CHARTS = frozenset({
 # FLASK APP SETUP
 # ─────────────────────────────────────────────
 app = Flask(__name__, static_folder=DASH_DIR)
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024  # a prediction request is ~500 bytes
 
+# logs/ is gitignored, so it does not exist in a fresh clone.
+os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
 logging.basicConfig(
     filename=LOG_FILE,
     level=logging.INFO,
@@ -78,14 +87,44 @@ logging.basicConfig(
 # ─────────────────────────────────────────────
 # LOAD MODELS AT STARTUP
 # ─────────────────────────────────────────────
+# .pkl files are pickles: loading a tampered one executes arbitrary code.
+# Each file is checked against models/saved/SHA256SUMS (written by
+# models/train.py) before it is unpickled.
+CHECKSUM_FILE = os.path.join(SAVED_DIR, "SHA256SUMS")
+
+
+def _read_checksums():
+    sums = {}
+    with open(CHECKSUM_FILE, "r") as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) == 2:
+                digest, name = parts
+                sums[name.lstrip("*")] = digest.lower()
+    return sums
+
+
+def _load_verified(filename, checksums):
+    path = os.path.join(SAVED_DIR, filename)
+    with open(path, "rb") as f:
+        actual = hashlib.sha256(f.read()).hexdigest()
+    if checksums.get(filename) != actual:
+        raise RuntimeError(
+            f"Checksum mismatch for {filename}: refusing to unpickle it. "
+            "Retrain with models/train.py to regenerate the models and SHA256SUMS."
+        )
+    return joblib.load(path)
+
+
 print("[*] Loading models...")
+_CHECKSUMS = _read_checksums()
 MODELS = {
-    "logistic_regression": joblib.load(os.path.join(SAVED_DIR, "logistic_regression.pkl")),
-    "decision_tree":       joblib.load(os.path.join(SAVED_DIR, "decision_tree.pkl")),
-    "random_forest":       joblib.load(os.path.join(SAVED_DIR, "random_forest.pkl")),
+    "logistic_regression": _load_verified("logistic_regression.pkl", _CHECKSUMS),
+    "decision_tree":       _load_verified("decision_tree.pkl", _CHECKSUMS),
+    "random_forest":       _load_verified("random_forest.pkl", _CHECKSUMS),
 }
-SCALER = joblib.load(os.path.join(SAVED_DIR, "scaler.pkl"))
-print("[+] All models loaded.")
+SCALER = _load_verified("scaler.pkl", _CHECKSUMS)
+print("[+] All models loaded and verified.")
 
 # Thread-safe recent predictions log
 recent_predictions = []
@@ -133,13 +172,17 @@ def validate_input(data):
 
 
 # ─────────────────────────────────────────────
-# CORS
+# SECURITY HEADERS
+# The dashboard is served by this same app, so no CORS headers are needed.
+# Without them, other websites open in the user's browser cannot read API
+# responses, and cannot send JSON to /api/predict (a cross-origin JSON POST
+# needs a CORS preflight, which this server never approves).
 # ─────────────────────────────────────────────
 @app.after_request
-def add_cors(response):
-    response.headers["Access-Control-Allow-Origin"]  = "*"
-    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
-    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+def add_security_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"]        = "DENY"
+    response.headers["Referrer-Policy"]        = "no-referrer"
     return response
 
 
@@ -150,7 +193,7 @@ def add_cors(response):
 def index():
     html_path = os.path.join(DASH_DIR, "index.html")
     if os.path.exists(html_path):
-        with open(html_path, "r") as f:
+        with open(html_path, "r", encoding="utf-8") as f:
             return f.read()
     return "<h1>Dashboard not found. Run Phase 6 first.</h1>", 404
 
@@ -159,16 +202,18 @@ def index():
 # ROUTE: Predict
 # POST /api/predict
 # ─────────────────────────────────────────────
-@app.route("/api/predict", methods=["POST", "OPTIONS"])
+@app.route("/api/predict", methods=["POST"])
 def predict():
-    if request.method == "OPTIONS":
-        return jsonify({}), 200
+    # Parsed outside the try below so Flask's own 413 (body over
+    # MAX_CONTENT_LENGTH) is returned as-is instead of becoming a 500.
+    # Only application/json is accepted (get_json returns None otherwise),
+    # which also blocks cross-site "simple" text/plain form posts.
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Request body must be a JSON object "
+                                 "sent with Content-Type: application/json"}), 400
 
     try:
-        data = request.get_json(silent=True)
-        if data is None:
-            return jsonify({"error": "Request body must be valid JSON"}), 400
-
         feature_list, errors = validate_input(data)
         if errors:
             return jsonify({"error": "Validation failed", "details": errors}), 400
@@ -221,9 +266,10 @@ def predict():
 
         return jsonify(response), 200
 
-    except Exception as e:
-        logging.error(f"Prediction error: {e}")
-        return jsonify({"error": str(e)}), 500
+    except Exception:
+        # Full details go to the server log only; the client gets a generic message.
+        logging.exception("Prediction error")
+        return jsonify({"error": "Internal error while running the models"}), 500
 
 
 # ─────────────────────────────────────────────
@@ -328,10 +374,13 @@ def demo():
 # START SERVER
 # ─────────────────────────────────────────────
 if __name__ == "__main__":
+    base = f"http://{HOST}:{PORT}"
     print("\n" + "="*50)
     print("  HoneyShield API — Starting...")
-    print("  Dashboard : http://127.0.0.1:5000")
-    print("  Health    : http://127.0.0.1:5000/api/health")
-    print("  Demo      : http://127.0.0.1:5000/api/demo")
+    print(f"  Dashboard : {base}")
+    print(f"  Health    : {base}/api/health")
+    print(f"  Demo      : {base}/api/demo")
+    if HOST not in ("127.0.0.1", "localhost", "::1"):
+        print("  WARNING   : listening beyond loopback with no authentication.")
     print("="*50 + "\n")
-    app.run(host="0.0.0.0", port=5000, debug=False)
+    app.run(host=HOST, port=PORT, debug=False)

@@ -19,6 +19,10 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENV="$PROJECT_DIR/venv/bin/activate"
 LOG="$PROJECT_DIR/logs/pipeline.log"
 
+# logs/ and data/ are gitignored, so they don't exist in a fresh clone.
+mkdir -p "$PROJECT_DIR/logs" "$PROJECT_DIR/data/raw" \
+         "$PROJECT_DIR/data/processed" "$PROJECT_DIR/data/synthetic"
+
 # Timestamp for log entries
 ts() { date '+%Y-%m-%d %H:%M:%S'; }
 
@@ -81,7 +85,7 @@ sleep 1
 # ───────────────────────────────────────────────────────────
 step "STEP 1 — Synthetic data generation"
 
-info "Generating 2000-row synthetic dataset..."
+info "Generating 4000-row synthetic dataset..."
 python3 "$PROJECT_DIR/synthetic/generate_data.py" >> "$LOG" 2>&1
 
 if [ -f "$PROJECT_DIR/data/synthetic/synthetic_dataset.csv" ]; then
