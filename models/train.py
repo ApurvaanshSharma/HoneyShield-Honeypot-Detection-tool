@@ -11,6 +11,7 @@ Changes from original:
 
 import os
 import json
+import hashlib
 import warnings
 warnings.filterwarnings("ignore")
 
@@ -195,7 +196,8 @@ def train_and_evaluate(X_train, X_test, y_train, y_test):
         all_metrics[name] = {
             "accuracy":   accuracy,
             "roc_auc":    roc_auc,
-            "model_path": model_path,
+            # Relative path: absolute paths would leak the local username/home directory.
+            "model_path": os.path.relpath(model_path, BASE_DIR).replace(os.sep, "/"),
         }
 
     return all_metrics, models
@@ -345,6 +347,22 @@ def save_metrics_json(all_metrics, cv_results):
 
 
 # ─────────────────────────────────────────────
+# STEP 9 — MODEL CHECKSUMS
+# api/app.py refuses to unpickle any .pkl whose SHA-256 is not listed here.
+# ─────────────────────────────────────────────
+def write_checksums():
+    lines = []
+    for filename in sorted(os.listdir(SAVED_DIR)):
+        if filename.endswith(".pkl"):
+            with open(os.path.join(SAVED_DIR, filename), "rb") as f:
+                lines.append(f"{hashlib.sha256(f.read()).hexdigest()}  {filename}")
+    path = os.path.join(SAVED_DIR, "SHA256SUMS")
+    with open(path, "w", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+    print(f"[+] Model checksums saved: {path}")
+
+
+# ─────────────────────────────────────────────
 # MAIN
 # ─────────────────────────────────────────────
 if __name__ == "__main__":
@@ -370,6 +388,7 @@ if __name__ == "__main__":
     print_and_plot_feature_importance(trained_models["Random Forest"])
     plot_comparison(all_metrics, cv_results)
     save_metrics_json(all_metrics, cv_results)
+    write_checksums()
 
     # Decide winner by CV ROC-AUC (more reliable than single test split)
     best = max(cv_results, key=lambda n: cv_results[n]["cv_mean"])

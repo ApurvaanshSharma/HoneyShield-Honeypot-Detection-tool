@@ -11,10 +11,9 @@ Run this while Cowrie is running on the other VM.
 import json, math, time, os, requests
 from collections import Counter, defaultdict
 
-LOG = os.path.expanduser(
-    "~/honeypot_detector/data/raw/cowrie_real.json"
-)
-API = "http://127.0.0.1:5000/api/predict"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+LOG = os.environ.get("COWRIE_LOG", os.path.join(BASE_DIR, "data", "raw", "cowrie_real.json"))
+API = os.environ.get("HS_API", "http://127.0.0.1:5000") + "/api/predict"
 
 def extract_features(events):
     events.sort(key=lambda e: e.get("timestamp", ""))

@@ -1,0 +1,6 @@
+# Model files are binary pickles; never apply line-ending conversion
+*.pkl binary
+*.png binary
+models/saved/SHA256SUMS text eol=lf
+# Shell scripts run on Linux; keep LF even when cloned on Windows
+*.sh text eol=lf

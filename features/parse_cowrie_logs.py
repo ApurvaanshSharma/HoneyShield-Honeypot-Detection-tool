@@ -244,6 +244,7 @@ def parse_cowrie_log(filepath):
 # ─────────────────────────────────────────────
 def main():
     print("[*] Scanning for Cowrie log files in:", RAW_DIR)
+    os.makedirs(RAW_DIR, exist_ok=True)  # data/ is gitignored
 
     all_records     = []
     log_files_found = 0
@@ -269,6 +270,7 @@ def main():
         return
 
     df = pd.DataFrame(all_records)
+    os.makedirs(os.path.dirname(OUTPUT_CSV), exist_ok=True)  # data/ is gitignored
     df.to_csv(OUTPUT_CSV, index=False)
 
     print(f"\n[+] Saved to : {OUTPUT_CSV}")
@@ -311,6 +313,7 @@ def _create_demo_log():
         {"eventid":"cowrie.login.failed","username":"root","password":"root123","session":"s004","timestamp":"2024-01-01T10:12:01"},
         {"eventid":"cowrie.session.closed","duration":4.2,"session":"s004","timestamp":"2024-01-01T10:12:04"},
     ]
+    os.makedirs(os.path.dirname(demo_path), exist_ok=True)
     with open(demo_path, "w") as f:
         for event in demo_events:
             f.write(json.dumps(event) + "\n")

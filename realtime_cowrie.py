@@ -2,11 +2,12 @@
 Reads the live Cowrie log, extracts the latest session,
 and sends it to the dashboard as a real prediction.
 """
-import json, math, requests
+import json, math, os, requests
 from collections import Counter, defaultdict
 
-LOG = "/home/normalubuntutest2/honeypot_detector/data/raw/cowrie_real.json"
-API = "http://127.0.0.1:5000/api/predict"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+LOG = os.environ.get("COWRIE_LOG", os.path.join(BASE_DIR, "data", "raw", "cowrie_real.json"))
+API = os.environ.get("HS_API", "http://127.0.0.1:5000") + "/api/predict"
 
 sessions = defaultdict(list)
 with open(LOG) as f:
